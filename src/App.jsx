@@ -162,7 +162,7 @@ export default function App() {
     e.preventDefault();setAuthBusy(true);setAuthMessage('');
     try{
       if(authMode==='signup'){
-        const {data,error}=await supabase.auth.signUp({email:authForm.email,password:authForm.password,options:{data:{display_name:authForm.name}}});
+        const {data,error}=await supabase.auth.signUp({email:authForm.email,password:authForm.password,options:{data:{display_name:authForm.name},emailRedirectTo:'https://bituponrajbongshi04-del.github.io/music-website-/'}});
         if(error)throw error;
         if(data.session){setSession(data.session);await loadAccount(data.user);setAuthOpen(false);notify('Your account is ready. Welcome!');}
         else setAuthMessage('Check your email to confirm your new account, then sign in.');
