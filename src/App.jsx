@@ -1,136 +1,293 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, AudioLines, ChevronRight, Heart, Menu, Pause, Play, Search, Sparkles, X, SkipBack, SkipForward } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDownRight, ArrowRight, AudioLines, Check, ChevronDown, CircleUserRound,
+  Disc3, Filter, Headphones, Heart, LockKeyhole, LogOut, Menu, Music2, Pause,
+  Play, Plus, Search, Settings2, ShoppingBag, Sparkles, UploadCloud, X
+} from 'lucide-react';
+import { supabase } from './lib/supabase';
 import './style.css';
 
-const tracks = [
-  {id:1,title:'Midnight in Motion',artist:'nøva.wav',genre:'Hip-Hop',bpm:92,key:'F min',price:'₹1,499',time:'2:41',art:'photo-1519608487953-e999c86e7455',audio:'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3'},
-  {id:2,title:'Velvet Skies',artist:'soulframe',genre:'R&B',bpm:78,key:'A♭ maj',price:'₹1,199',time:'3:08',art:'photo-1470225620780-dba8ba36b745',audio:'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3'},
-  {id:3,title:'No Signal',artist:'Kairo Beats',genre:'Trap',bpm:142,key:'C min',price:'₹1,799',time:'2:56',art:'photo-1519608487953-e999c86e7455',audio:'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3'},
-  {id:4,title:'Blue Hour',artist:'mira.wav',genre:'Ambient',bpm:108,key:'D min',price:'₹999',time:'3:22',art:'photo-1518837695005-2083093ee35b',audio:'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3'},
-  {id:5,title:'Afterglow',artist:'June Theory',genre:'R&B',bpm:84,key:'E♭ maj',price:'₹1,299',time:'2:48',art:'photo-1500530855697-b586d89ba3ee',audio:'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3'},
-  {id:6,title:'Pressure Points',artist:'808atelier',genre:'Drill',bpm:140,key:'G min',price:'₹1,599',time:'2:34',art:'photo-1519608487953-e999c86e7455',audio:'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-6.mp3'},
-  {id:7,title:'Palmwine',artist:'Kojo Sounds',genre:'Afrobeats',bpm:104,key:'B min',price:'₹1,099',time:'2:59',art:'photo-1507525428034-b723cf961d3e',audio:'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-7.mp3'},
-  {id:8,title:'Soft Focus',artist:'lune',genre:'Ambient',bpm:70,key:'C maj',price:'₹899',time:'3:40',art:'photo-1470252649378-9c29740c9fa8',audio:'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3'}
-];
-const genres = ['For you','Hip-Hop','R&B','Trap','Ambient','Afrobeats','Drill'];
-const image = (id,w=600) => 'https://images.unsplash.com/'+id+'?auto=format&fit=crop&w='+w+'&q=82';
-const formatTime = value => {
-  if (!Number.isFinite(value)) return '0:00';
-  return Math.floor(value/60)+':'+String(Math.floor(value%60)).padStart(2,'0');
-};
+const GENRES = ['All sounds', 'Hip-Hop', 'R&B', 'Trap', 'Drill', 'Afrobeats', 'Pop', 'Ambient', 'Electronic'];
+const money = value => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(value || 0);
+const initials = value => (value || 'Creator').trim().slice(0, 1).toUpperCase();
 
-function TrackCard({track,onPlay,playing,onLike,liked}) {
-  return <article className="track-card">
-    <div className="track-art">
-      <img loading="lazy" src={image(track.art)} alt={'Artwork for '+track.title}/>
-      <button className="round-play" onClick={()=>onPlay(track)} aria-label={(playing?'Pause ':'Play preview ')+track.title}>{playing?<Pause size={16}/>:<Play size={16} fill="currentColor"/>}</button>
-      <span className="track-time">PREVIEW</span>
+function AuthDialog({ mode, setMode, onClose, onSubmit, busy, message, form, setForm }) {
+  return <div className="overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+    <section className="dialog auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <button className="icon-button dialog-close" onClick={onClose} aria-label="Close"><X size={19}/></button>
+      <div className="dialog-mark"><AudioLines size={23}/></div>
+      <p className="eyebrow">YOUR CREATIVE SPACE</p>
+      <h2 id="auth-title">{mode === 'signup' ? 'Create your account.' : 'Good to have you back.'}</h2>
+      <p className="muted">{mode === 'signup' ? 'Join the community and put your sound out there.' : 'Sign in to save sounds and manage your studio.'}</p>
+      <form onSubmit={onSubmit} className="stack-form">
+        {mode === 'signup' && <label>Your name<input autoComplete="name" value={form.name} onChange={e=>setForm(v=>({...v,name:e.target.value}))} placeholder="How should we call you?" required/></label>}
+        <label>Email address<input type="email" autoComplete="email" value={form.email} onChange={e=>setForm(v=>({...v,email:e.target.value}))} placeholder="you@example.com" required/></label>
+        <label>Password<input type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength="8" value={form.password} onChange={e=>setForm(v=>({...v,password:e.target.value}))} placeholder="At least 8 characters" required/></label>
+        {message && <p className="form-message" role="status">{message}</p>}
+        <button className="button button-primary button-full" disabled={busy}>{busy ? 'Please wait…' : mode === 'signup' ? 'Create account' : 'Sign in'} <ArrowRight size={17}/></button>
+      </form>
+      <p className="switch-auth">{mode === 'signup' ? 'Already have an account?' : 'New around here?'} <button onClick={()=>{setMode(mode === 'signup' ? 'login' : 'signup');}}>{mode === 'signup' ? 'Sign in' : 'Create account'}</button></p>
+      <p className="tiny-note"><LockKeyhole size={12}/> Your account is secured by Supabase authentication.</p>
+    </section>
+  </div>;
+}
+
+function UploadDialog({ onClose, onUpload, busy, message }) {
+  const [title,setTitle] = useState('');
+  const [genre,setGenre] = useState('Hip-Hop');
+  const [bpm,setBpm] = useState('');
+  const [key,setKey] = useState('');
+  const [price,setPrice] = useState('999');
+  const [description,setDescription] = useState('');
+  const [audio,setAudio] = useState(null);
+  const [cover,setCover] = useState(null);
+  return <div className="overlay" onMouseDown={e=>e.target===e.currentTarget&&onClose()}>
+    <section className="dialog upload-dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title">
+      <button className="icon-button dialog-close" onClick={onClose} aria-label="Close"><X size={19}/></button>
+      <p className="eyebrow">CREATOR STUDIO / NEW RELEASE</p><h2 id="upload-title">Put your sound out there.</h2>
+      <p className="muted">Add a preview, cover and licence price. You can publish when you're ready.</p>
+      <form className="upload-form" onSubmit={e=>{e.preventDefault();onUpload({title,genre,bpm,key,price,description,audio,cover});}}>
+        <label className="wide">Track title<input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Give your track a name" minLength="2" maxLength="100" required/></label>
+        <label>Genre<select value={genre} onChange={e=>setGenre(e.target.value)}>{GENRES.slice(1).map(g=><option key={g}>{g}</option>)}</select></label>
+        <label>BPM<input type="number" min="30" max="300" value={bpm} onChange={e=>setBpm(e.target.value)} placeholder="e.g. 140"/></label>
+        <label>Musical key<input value={key} onChange={e=>setKey(e.target.value)} placeholder="e.g. F minor"/></label>
+        <label>Starting price (₹)<input type="number" min="0" value={price} onChange={e=>setPrice(e.target.value)} required/></label>
+        <label className="wide">Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Describe the mood, instruments or sound…" rows="3"/></label>
+        <label className="file-pick"><UploadCloud size={19}/><b>{audio?.name || 'Choose audio file'}</b><span>MP3, WAV, FLAC · max 30 MB</span><input type="file" accept="audio/mpeg,audio/wav,audio/x-wav,audio/flac,audio/mp4,audio/aac" onChange={e=>setAudio(e.target.files?.[0]||null)} required/></label>
+        <label className="file-pick"><Plus size={19}/><b>{cover?.name || 'Add cover artwork'}</b><span>JPG, PNG or WebP · max 10 MB</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setCover(e.target.files?.[0]||null)}/></label>
+        {message&&<p className="form-message wide">{message}</p>}
+        <button className="button button-primary button-full wide" disabled={busy||!audio}>{busy?'Uploading your track…':'Save track as draft'} <ArrowRight size={17}/></button>
+      </form>
+      <p className="tiny-note"><LockKeyhole size={12}/> Your original file is stored in a private bucket. The preview is public.</p>
+    </section>
+  </div>;
+}
+
+function TrackCard({ track, creator, liked, onLike, onPlay, playing, onBuy }) {
+  const cover = track.cover_path ? supabase.storage.from('track-covers').getPublicUrl(track.cover_path).data.publicUrl : '';
+  const preview = track.preview_path ? supabase.storage.from('track-previews').getPublicUrl(track.preview_path).data.publicUrl : '';
+  return <article className="sound-card">
+    <div className="sound-cover">
+      {cover ? <img src={cover} alt={track.title+' artwork'} loading="lazy"/> : <div className="cover-fallback"><AudioLines size={35}/><span>{track.genre}</span></div>}
+      <button className="cover-play" aria-label={playing?'Pause '+track.title:'Play '+track.title} onClick={()=>onPlay(track,preview)}>{playing?<Pause size={18}/>:<Play size={18} fill="currentColor"/>}</button>
+      <span className="cover-tag">{track.genre}</span>
+      <button className={'like-button '+(liked?'is-liked':'')} onClick={()=>onLike(track.id)} aria-label={liked?'Remove favourite':'Save favourite'} aria-pressed={liked}><Heart size={17} fill={liked?'currentColor':'none'}/></button>
     </div>
-    <div className="track-info"><b>{track.title}</b><span>by {track.artist}</span>
-      <div className="track-meta"><small>{track.genre} · {track.bpm} BPM</small><div>
-        <button className={'like '+(liked?'liked':'')} onClick={()=>onLike(track.id)} aria-label={liked?'Remove from favourites':'Save track'} aria-pressed={liked}><Heart size={16} fill={liked?'currentColor':'none'}/></button>
-        <strong>{track.price}</strong>
-      </div></div>
+    <div className="sound-details">
+      <div className="sound-heading"><div><h3>{track.title}</h3><p>{creator?.display_name || 'Independent creator'}</p></div><strong>{money(track.price_inr)}</strong></div>
+      <div className="sound-footer"><span>{track.bpm ? track.bpm+' BPM' : 'Instrumental'}{track.musical_key?' · '+track.musical_key:''}</span><button onClick={()=>onBuy(track)} className="text-action">Licences <ArrowRight size={14}/></button></div>
     </div>
   </article>;
 }
 
-export default function App(){
-  const [filter,setFilter]=useState('For you');
-  const [query,setQuery]=useState('');
-  const [current,setCurrent]=useState(null);
-  const [playing,setPlaying]=useState(false);
-  const [likes,setLikes]=useState([]);
-  const [toast,setToast]=useState('');
-  const [mobileOpen,setMobileOpen]=useState(false);
-  const [progress,setProgress]=useState(0);
-  const [duration,setDuration]=useState(0);
-  const audioRef=useRef(null);
-  const toastTimer=useRef(null);
-  const filtered=useMemo(()=>tracks.filter(t=>(filter==='For you'||t.genre===filter)&&[t.title,t.artist,t.genre].join(' ').toLowerCase().includes(query.trim().toLowerCase())),[filter,query]);
+export default function App() {
+  const [session,setSession] = useState(null);
+  const [profile,setProfile] = useState(null);
+  const [tracks,setTracks] = useState([]);
+  const [favourites,setFavourites] = useState([]);
+  const [genre,setGenre] = useState('All sounds');
+  const [search,setSearch] = useState('');
+  const [view,setView] = useState('discover');
+  const [authOpen,setAuthOpen] = useState(false);
+  const [authMode,setAuthMode] = useState('login');
+  const [authForm,setAuthForm] = useState({name:'',email:'',password:''});
+  const [authBusy,setAuthBusy] = useState(false);
+  const [authMessage,setAuthMessage] = useState('');
+  const [uploadOpen,setUploadOpen] = useState(false);
+  const [uploadBusy,setUploadBusy] = useState(false);
+  const [uploadMessage,setUploadMessage] = useState('');
+  const [notice,setNotice] = useState('');
+  const [loading,setLoading] = useState(true);
+  const [activeTrack,setActiveTrack] = useState(null);
+  const [playing,setPlaying] = useState(false);
+  const [mobileNav,setMobileNav] = useState(false);
+  const [selectedTrack,setSelectedTrack] = useState(null);
+  const audioRef = useRef(null);
+  const noticeTimer = useRef(null);
 
-  const notify=(message)=>{
-    setToast(message);
-    window.clearTimeout(toastTimer.current);
-    toastTimer.current=window.setTimeout(()=>setToast(''),2400);
+  const notify = useCallback(message=>{setNotice(message);clearTimeout(noticeTimer.current);noticeTimer.current=setTimeout(()=>setNotice(''),3000);},[]);
+
+  const loadTracks = useCallback(async()=>{
+    const {data,error} = await supabase.from('marketplace_tracks').select('*').eq('status','published').order('created_at',{ascending:false});
+    if(error){notify('Could not load tracks. Please refresh and try again.');return;}
+    const ids=[...new Set((data||[]).map(t=>t.creator_id))];
+    let creators={};
+    if(ids.length){const {data:profiles}=await supabase.from('marketplace_profiles').select('id,display_name,username,avatar_url').in('id',ids);(profiles||[]).forEach(p=>creators[p.id]=p);}
+    setTracks((data||[]).map(t=>({...t,creator:creators[t.creator_id]})));
+  },[notify]);
+
+  const loadAccount = useCallback(async(user)=>{
+    if(!user){setProfile(null);setFavourites([]);return;}
+    const [{data:person},{data:saved}] = await Promise.all([
+      supabase.from('marketplace_profiles').select('*').eq('id',user.id).maybeSingle(),
+      supabase.from('marketplace_favorites').select('track_id').eq('user_id',user.id)
+    ]);
+    setProfile(person||null);setFavourites((saved||[]).map(x=>x.track_id));
+  },[]);
+
+  useEffect(()=>{
+    let alive=true;
+    (async()=>{
+      const {data:{session:stored}}=await supabase.auth.getSession();
+      if(stored){
+        const {data:{user},error}=await supabase.auth.getUser();
+        if(error||!user){await supabase.auth.signOut({scope:'local'});if(alive)setSession(null);}
+        else if(alive){setSession(stored);await loadAccount(user);}
+      }
+      await loadTracks();
+      if(alive)setLoading(false);
+    })();
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,next)=>{
+      setSession(next);
+      if(next?.user) setTimeout(()=>loadAccount(next.user),0);
+      else {setProfile(null);setFavourites([]);}
+    });
+    return ()=>{alive=false;subscription.unsubscribe();};
+  },[loadAccount,loadTracks]);
+
+  const filtered = useMemo(()=>tracks.filter(t=>
+    (genre==='All sounds'||t.genre===genre) &&
+    (view!=='favourites'||favourites.includes(t.id)) &&
+    [t.title,t.description,t.genre,t.musical_key,t.creator?.display_name].join(' ').toLowerCase().includes(search.trim().toLowerCase())
+  ),[tracks,genre,search,view,favourites]);
+
+  const authenticate = async e=>{
+    e.preventDefault();setAuthBusy(true);setAuthMessage('');
+    try{
+      if(authMode==='signup'){
+        const {data,error}=await supabase.auth.signUp({email:authForm.email,password:authForm.password,options:{data:{display_name:authForm.name}}});
+        if(error)throw error;
+        if(data.session){setSession(data.session);await loadAccount(data.user);setAuthOpen(false);notify('Your account is ready. Welcome!');}
+        else setAuthMessage('Check your email to confirm your new account, then sign in.');
+      }else{
+        const {data,error}=await supabase.auth.signInWithPassword({email:authForm.email,password:authForm.password});
+        if(error)throw error;
+        setSession(data.session);await loadAccount(data.user);setAuthOpen(false);notify('Signed in successfully.');
+      }
+    }catch(error){setAuthMessage(error.message||'Authentication failed. Please try again.');}
+    finally{setAuthBusy(false);}
   };
-  const play=(track)=>{
-    const audio=audioRef.current;
-    if(!audio) return;
-    if(current?.id===track.id){
-      if(playing){audio.pause();setPlaying(false);}
-      else{audio.play().then(()=>setPlaying(true)).catch(()=>notify('Preview could not start. Please try again.'));}
-      return;
+
+  const signOut = async()=>{await supabase.auth.signOut();setView('discover');notify('You have been signed out.');};
+
+  const toggleFavourite = async id=>{
+    if(!session){setAuthOpen(true);setAuthMessage('');return;}
+    const exists=favourites.includes(id);
+    if(exists){
+      const {error}=await supabase.from('marketplace_favorites').delete().eq('track_id',id).eq('user_id',session.user.id);
+      if(error){notify(error.message);return;}
+      setFavourites(v=>v.filter(x=>x!==id));notify('Removed from saved sounds.');
+    }else{
+      const {error}=await supabase.from('marketplace_favorites').insert({track_id:id,user_id:session.user.id});
+      if(error){notify(error.message);return;}
+      setFavourites(v=>[...v,id]);notify('Saved to your collection.');
     }
-    setCurrent(track);
-    setProgress(0);
-    setDuration(0);
-    audio.src=track.audio;
-    audio.load();
-    audio.play().then(()=>setPlaying(true)).catch(()=>{setPlaying(false);notify('Preview could not load. Check your connection and try again.');});
   };
-  const togglePlayback=()=>{
-    const audio=audioRef.current;
-    if(!audio||!current)return;
-    if(audio.paused) audio.play().then(()=>setPlaying(true)).catch(()=>notify('Preview could not start.'));
-    else {audio.pause();setPlaying(false);}
+
+  const playTrack = async(track,url)=>{
+    if(!url){notify('This track has no preview uploaded yet.');return;}
+    const audio=audioRef.current;if(!audio)return;
+    if(activeTrack?.id===track.id&&playing){audio.pause();setPlaying(false);return;}
+    if(activeTrack?.id!==track.id){setActiveTrack(track);audio.src=url;audio.load();}
+    try{await audio.play();setPlaying(true);}catch{notify('Preview could not play on this device.');setPlaying(false);}
   };
-  const stepTrack=(direction)=>{
-    const index=tracks.findIndex(t=>t.id===current?.id);
-    play(tracks[(index+direction+tracks.length)%tracks.length]);
+
+  const uploadTrack = async values=>{
+    if(!session){setUploadOpen(false);setAuthOpen(true);return;}
+    setUploadBusy(true);setUploadMessage('');
+    try{
+      const userId=session.user.id;
+      const safeName=file=>file.name.toLowerCase().replace(/[^a-z0-9._-]+/g,'-');
+      const audioPath=userId+'/'+crypto.randomUUID()+'-'+safeName(values.audio);
+      const coverPath=values.cover?userId+'/'+crypto.randomUUID()+'-'+safeName(values.cover):null;
+      const previewUpload=await supabase.storage.from('track-previews').upload(audioPath,values.audio,{upsert:false,contentType:values.audio.type});
+      if(previewUpload.error)throw previewUpload.error;
+      const originalUpload=await supabase.storage.from('track-originals').upload(audioPath,values.audio,{upsert:false,contentType:values.audio.type});
+      if(originalUpload.error)throw originalUpload.error;
+      if(values.cover){
+        const coverUpload=await supabase.storage.from('track-covers').upload(coverPath,values.cover,{upsert:false,contentType:values.cover.type});
+        if(coverUpload.error)throw coverUpload.error;
+      }
+      const {data:track,error}=await supabase.from('marketplace_tracks').insert({
+        creator_id:userId,title:values.title,description:values.description,genre:values.genre,
+        bpm:values.bpm?Number(values.bpm):null,musical_key:values.key||null,
+        preview_path:audioPath,original_path:audioPath,cover_path:coverPath,status:'draft'
+      }).select().single();
+      if(error)throw error;
+      const {error:licenseError}=await supabase.from('marketplace_licenses').insert({
+        track_id:track.id,title:'Standard licence',price_inr:Number(values.price),terms:'Non-exclusive licence for one new song. Buyer must follow the licence terms.'
+      });
+      if(licenseError)throw licenseError;
+      setUploadOpen(false);setView('studio');notify('Track saved as a draft. Publish it from your studio when ready.');
+      await loadTracks();
+    }catch(error){setUploadMessage(error.message||'Upload failed. Check file size and try again.');}
+    finally{setUploadBusy(false);}
   };
-  const like=(id)=>{
-    const exists=likes.includes(id);
-    setLikes(value=>exists?value.filter(x=>x!==id):[...value,id]);
-    notify(exists?'Removed from favourites':'Saved to favourites');
+
+  const publishTrack = async id=>{
+    const {error}=await supabase.from('marketplace_tracks').update({status:'published'}).eq('id',id).eq('creator_id',session.user.id);
+    if(error){notify(error.message);return;}
+    notify('Your track is now published.');await loadTracks();
   };
-  const seek=e=>{
-    const audio=audioRef.current;
-    if(audio&&duration) audio.currentTime=(Number(e.target.value)/100)*duration;
+
+  const requestLicence = async track=>{
+    if(!session){setSelectedTrack(null);setAuthOpen(true);return;}
+    const {data:licence}=await supabase.from('marketplace_licenses').select('id,price_inr').eq('track_id',track.id).limit(1).maybeSingle();
+    if(!licence){notify('No licence is available for this track yet.');return;}
+    const {error}=await supabase.from('marketplace_orders').insert({buyer_id:session.user.id,track_id:track.id,license_id:licence.id,amount_inr:licence.price_inr,status:'pending'});
+    if(error){notify(error.message);return;}
+    setSelectedTrack(null);notify('Licence request created. Payment setup is not enabled yet.');
   };
+
+  const [myTracks,setMyTracks]=useState([]);
+  useEffect(()=>{
+    if(!session){setMyTracks([]);return;}
+    supabase.from('marketplace_tracks').select('*').eq('creator_id',session.user.id).order('created_at',{ascending:false}).then(({data})=>setMyTracks(data||[]));
+  },[session,view,uploadOpen]);
 
   return <>
-    <audio ref={audioRef} preload="none" onTimeUpdate={e=>setProgress(e.currentTarget.duration?(e.currentTarget.currentTime/e.currentTarget.duration)*100:0)} onLoadedMetadata={e=>setDuration(e.currentTarget.duration||0)} onEnded={()=>{setPlaying(false);setProgress(0);}} onPause={()=>setPlaying(false)} onPlay={()=>setPlaying(true)} onError={()=>{if(current)notify('This preview is temporarily unavailable.');setPlaying(false);}}/>
-    <header className="topbar"><nav className="nav-wrap">
-      <a className="logo" href="#top" aria-label="Noirwave home"><span className="logo-mark">N</span> NOIRWAVE</a>
-      <div className={'nav-links '+(mobileOpen?'open':'')}><a href="#discover" onClick={()=>setMobileOpen(false)}>Discover</a><a href="#genres" onClick={()=>setMobileOpen(false)}>Genres</a><a href="#creators" onClick={()=>setMobileOpen(false)}>For creators</a></div>
-      <label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} onFocus={()=>{}} placeholder="Search beats, moods, producers…" aria-label="Search music"/></label>
-      <div className="nav-actions"><button className="btn btn-quiet" onClick={()=>notify('Sign-in will be available when the account page is built.')}>Log in</button><button className="btn btn-lime" onClick={()=>notify('Creator registration will be available in the creator area.')}>Start selling</button></div>
-      <button className="mobile-toggle" onClick={()=>setMobileOpen(v=>!v)} aria-label="Toggle navigation" aria-expanded={mobileOpen}>{mobileOpen?<X/>:<Menu/>}</button>
-    </nav></header>
+    <audio ref={audioRef} preload="none" onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onEnded={()=>setPlaying(false)}/>
+    <header className="site-header"><div className="nav-shell">
+      <a href="#home" className="brand" onClick={()=>setView('discover')}><span className="brand-symbol"><AudioLines size={21}/></span><span>SONIC<span className="brand-dot">/</span>VAULT</span></a>
+      <nav className={'main-nav '+(mobileNav?'nav-open':'')}>
+        <button className={view==='discover'?'nav-active':''} onClick={()=>{setView('discover');setMobileNav(false);}}>Discover</button>
+        <button className={view==='favourites'?'nav-active':''} onClick={()=>{setView('favourites');setMobileNav(false);}}>Saved sounds</button>
+        <button className={view==='studio'?'nav-active':''} onClick={()=>{if(!session){setAuthOpen(true);return;}setView('studio');setMobileNav(false);}}>Creator studio</button>
+      </nav>
+      <div className="nav-right">
+        <label className="nav-search"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search sounds…" aria-label="Search sounds"/></label>
+        {session?<div className="account-menu"><button className="account-chip" onClick={()=>setView(view==='studio'?'discover':'studio')}><span>{initials(profile?.display_name||session.user.email)}</span><b>{profile?.display_name||'My account'}</b><ChevronDown size={14}/></button><button className="icon-button logout" title="Sign out" onClick={signOut}><LogOut size={17}/></button></div>:<><button className="button button-ghost nav-login" onClick={()=>{setAuthMode('login');setAuthOpen(true);}}>Sign in</button><button className="button button-primary nav-join" onClick={()=>{setAuthMode('signup');setAuthOpen(true);}}>Join free <ArrowRight size={15}/></button></>}
+      </div>
+      <button className="mobile-menu icon-button" onClick={()=>setMobileNav(v=>!v)} aria-label="Toggle navigation">{mobileNav?<X/>:<Menu/>}</button>
+    </div></header>
 
-    <main id="top">
-      <section className="hero"><div className="hero-copy">
-        <div className="eyebrow"><span/> THE SOUND OF WHAT'S NEXT</div>
-        <h1>Find the sound<br/>of <em>your next</em><br/>big thing.</h1>
-        <p>A new home for independent sound. Discover standout beats, connect with the minds behind them, and find the sound your next track has been waiting for.</p>
-        <div className="hero-actions"><a className="btn btn-lime btn-big" href="#discover">Explore sounds <ArrowUpRight size={17}/></a><a className="btn btn-quiet btn-big" href="#creators">I'm a creator <ChevronRight size={17}/></a></div>
-        <div className="hero-proof"><div className="avatar-stack"><i/><i/><i/></div><span>Independent sound. Made by creators.</span></div>
-      </div><div className="hero-visual" aria-hidden="true"><div className="glow-orb"/><div className="orbit"/><div className="now-card"><small><AudioLines size={13}/> LISTEN TO THE PREVIEWS</small><b>Find your next sound</b><div className="mini-wave">{Array.from({length:35},(_,i)=><i key={i} style={{height:(5+Math.abs(Math.sin(i*.7))*21)+'px'}}/>)}</div></div></div></section>
+    <main id="home">
+      {view==='discover'?<>
+        <section className="hero-wrap"><div className="hero-content">
+          <div className="eyebrow"><span className="eyebrow-line"/> INDEPENDENT SOUND. NO LIMITS.</div>
+          <h1>Find your next<br/><em>soundtrack.</em></h1>
+          <p className="hero-sub">A home for beats, instrumentals and the creators behind them. Discover your sound, preview it, and build something unforgettable.</p>
+          <div className="hero-buttons"><button className="button button-primary button-large" onClick={()=>document.getElementById('marketplace')?.scrollIntoView({behavior:'smooth'})}>Explore the vault <ArrowDownRight size={18}/></button><button className="button button-outline button-large" onClick={()=>{if(!session){setAuthMode('signup');setAuthOpen(true);}else setUploadOpen(true);}}>Upload your sound <Plus size={17}/></button></div>
+          <div className="hero-footnote"><span className="pulse-dot"/> MADE FOR PRODUCERS, ARTISTS & THE NEXT WAVE</div>
+        </div><div className="hero-art" aria-hidden="true"><div className="hero-disc"><div className="disc-inner"><AudioLines size={48}/><span>PLAY<br/>YOUR<br/>PART</span></div></div><div className="floating-note note-one"><Music2 size={15}/> ORIGINAL SOUND</div><div className="floating-note note-two"><span className="mini-bars">{Array.from({length:9},(_,i)=><i key={i}/>)}</span> PREVIEW READY</div><div className="hero-grid-lines"/></div></section>
 
-      <section className="trust-strip"><div><b>Creator-first</b><span>Built around independent artists</span></div><div><b>Studio quality</b><span>Preview before you decide</span></div><div><b>Clear licences</b><span>Know what you're buying</span></div><div><b>One community</b><span>Artists and producers together</span></div></section>
+        <section className="value-row"><div><span className="value-icon"><Headphones size={18}/></span><b>Listen first</b><small>Preview before you choose</small></div><div><span className="value-icon"><Disc3 size={18}/></span><b>Creator-owned</b><small>Made by independent talent</small></div><div><span className="value-icon"><LockKeyhole size={18}/></span><b>Clear licences</b><small>Know what your purchase means</small></div></section>
 
-      <section className="section" id="discover"><div className="section-head"><div><label>CURATED FOR YOUR NEXT CREATION</label><h2>Sounds worth finding.</h2><p>Explore sample listings and listen to a preview before choosing a sound.</p></div><a href="#genres" className="section-link">Browse genres <ArrowUpRight size={15}/></a></div>
-        <div className="filter-row" role="group" aria-label="Filter tracks by genre">{genres.map(g=><button key={g} className={'filter-chip '+(filter===g?'selected':'')} aria-pressed={filter===g} onClick={()=>setFilter(g)}>{g}</button>)}</div>
-        <div className="track-grid">{filtered.length?filtered.map(t=><TrackCard key={t.id} track={t} onPlay={play} playing={current?.id===t.id&&playing} onLike={like} liked={likes.includes(t.id)}/>):<p className="empty-state">No sounds match that search. Try another keyword or genre.</p>}</div>
-      </section>
-
-      <section className="creator-feature"><div className="feature-art"><div className="feature-ring"/><strong>WAV.</strong></div><div className="feature-copy"><label>MORE THAN A MARKETPLACE</label><h2>Your sound.<br/>Your terms.<br/>Your next move.</h2><p>Build a space for your music, reach listeners who get your sound, and turn every creative idea into an opportunity.</p><ul><li><Sparkles size={15}/> Your own creator storefront</li><li><Sparkles size={15}/> Flexible licences and clear usage terms</li><li><Sparkles size={15}/> Track performance and grow your audience</li></ul><a className="btn btn-lime" href="#creators">Discover the creator side <ArrowUpRight size={16}/></a></div></section>
-
-      <section className="section" id="genres"><div className="section-head"><div><label>FOLLOW THE FEELING</label><h2>Find your frequency.</h2><p>Start with a mood, then follow wherever it takes you.</p></div></div>
-        <div className="genre-grid">{[['Hip-Hop','Heavy drums. Clear stories.','#a18aff','Hip-Hop'],['R&B / Soul','Warm tones. Late nights.','#f18bb0','R&B'],['Trap','Big energy. Deep 808s.','#d1a45e','Trap'],['Ambient','Space to think and create.','#69b9ba','Ambient']].map(([name,desc,color,value])=><button key={name} className="genre-tile" style={{'--glow':color}} onClick={()=>{setFilter(value);document.getElementById('discover')?.scrollIntoView({behavior:'smooth'});}}><b>{name}</b><span>{desc}</span><ArrowUpRight size={16}/></button>)}</div>
-      </section>
-
-      <section className="section" id="creators"><div className="section-head"><div><label>MADE FOR THE INDEPENDENT</label><h2>From first upload to first sale.</h2><p>A clear, creator-friendly way to put your work into the world.</p></div></div>
-        <div className="steps"><article><small>01 / UPLOAD</small><h3>Bring your sound</h3><p>Add your track, artwork, details and preview. Keep your catalogue organised.</p></article><article><small>02 / SET YOUR TERMS</small><h3>Stay in control</h3><p>Choose licence options and explain exactly how buyers can use your music.</p></article><article><small>03 / GET DISCOVERED</small><h3>Let it travel</h3><p>Share your creator page, connect with artists and build an audience.</p></article></div>
-      </section>
-
-      <section className="final-cta"><h2>Make room for your next sound.</h2><p>Discover independent creators. Find the sound that moves your next project.</p><a className="btn btn-dark" href="#discover">Start exploring <ArrowUpRight size={16}/></a></section>
+        <section className="market-section" id="marketplace"><div className="section-top"><div><p className="eyebrow">THE SOUND SELECTION</p><h2>Explore the vault<span>.</span></h2><p className="section-desc">Fresh sounds from independent creators. Find the one that feels right.</p></div><div className="catalog-count"><b>{tracks.length.toString().padStart(2,'0')}</b><span>LIVE TRACKS</span></div></div>
+          <div className="filter-bar"><div className="genre-filters" role="group" aria-label="Filter by genre">{GENRES.map(g=><button key={g} onClick={()=>setGenre(g)} className={genre===g?'filter-active':''} aria-pressed={genre===g}>{g}</button>)}</div><div className="filter-label"><Filter size={15}/> CURATED SOUND</div></div>
+          {loading?<div className="loading-grid">{[1,2,3,4].map(n=><div className="skeleton-card" key={n}/>)}</div>:filtered.length?<div className="sound-grid">{filtered.map(track=><TrackCard key={track.id} track={track} creator={track.creator} liked={favourites.includes(track.id)} onLike={toggleFavourite} onPlay={playTrack} playing={activeTrack?.id===track.id&&playing} onBuy={setSelectedTrack}/>)}</div>:<div className="empty-panel"><AudioLines size={30}/><h3>{view==='favourites'?'Nothing saved yet.':'No sounds found.'}</h3><p>{view==='favourites'?'Save tracks you love and they will appear here.':'Try a different search or genre, or be the first creator to publish a track.'}</p><button className="button button-outline" onClick={()=>{setGenre('All sounds');setSearch('');setView('discover');}}>Reset discovery</button></div>}
+        </section>
+        <section className="creator-banner"><div className="banner-visual"><div className="banner-orbit"/><AudioLines size={56}/><span>YOUR<br/>SOUND</span></div><div className="banner-copy"><p className="eyebrow">FOR THE ONES WHO MAKE IT</p><h2>Your music deserves<br/>its own space.</h2><p>Upload your work, set your terms and build a catalogue that belongs to you. Your creator journey starts here.</p><button className="button button-primary" onClick={()=>{if(!session){setAuthMode('signup');setAuthOpen(true);}else setUploadOpen(true);}}>Open creator studio <ArrowRight size={16}/></button></div></section>
+      </>:view==='favourites'?<section className="dashboard-section"><p className="eyebrow">YOUR PERSONAL COLLECTION</p><h1>Saved <em>sounds.</em></h1><p className="section-desc">The tracks you've kept close.</p>{!session?<div className="empty-panel"><Heart size={28}/><h3>Sign in to see your collection.</h3><button className="button button-primary" onClick={()=>setAuthOpen(true)}>Sign in</button></div>:filtered.length?<div className="sound-grid">{filtered.map(t=><TrackCard key={t.id} track={t} creator={t.creator} liked onLike={toggleFavourite} onPlay={playTrack} playing={activeTrack?.id===t.id&&playing} onBuy={setSelectedTrack}/>)}</div>:<div className="empty-panel"><Heart size={28}/><h3>Your collection is waiting.</h3><p>Tap the heart on any sound to save it here.</p><button className="button button-outline" onClick={()=>setView('discover')}>Discover tracks</button></div>}</section>
+      :<section className="dashboard-section"><div className="dashboard-head"><div><p className="eyebrow">YOUR CREATOR SPACE</p><h1>Creator <em>studio.</em></h1><p className="section-desc">Manage your catalogue and publish your next sound.</p></div><button className="button button-primary" onClick={()=>{setUploadMessage('');setUploadOpen(true);}}><Plus size={17}/> Upload track</button></div><div className="studio-stats"><div><span>YOUR TRACKS</span><b>{myTracks.length}</b></div><div><span>PUBLISHED</span><b>{myTracks.filter(t=>t.status==='published').length}</b></div><div><span>DRAFTS</span><b>{myTracks.filter(t=>t.status==='draft').length}</b></div></div>{myTracks.length?<div className="studio-list">{myTracks.map(t=><article className="studio-row" key={t.id}><span className="studio-art"><AudioLines size={21}/></span><div className="studio-track"><b>{t.title}</b><small>{t.genre} · {t.bpm||'—'} BPM</small></div><span className={'status-pill '+t.status}>{t.status}</span>{t.status==='draft'&&<button className="button button-outline button-small" onClick={()=>publishTrack(t.id)}>Publish</button>}</article>)}</div>:<div className="empty-panel"><UploadCloud size={30}/><h3>Your studio starts here.</h3><p>Upload your first beat or instrumental and build your catalogue.</p><button className="button button-primary" onClick={()=>setUploadOpen(true)}>Upload your first track</button></div>}</section>}
     </main>
 
-    <footer><div className="footer-top"><a className="logo" href="#top"><span className="logo-mark">N</span> NOIRWAVE</a><div className="footer-links"><a href="#discover">Discover</a><a href="#genres">Genres</a><a href="#creators">For creators</a><a href="#creators">Help</a><a href="#creators">Policies</a></div></div><p>© 2026 NOIRWAVE. Demo homepage — sample tracks and preview audio are for demonstration only.</p></footer>
+    <footer className="site-footer"><div className="footer-main"><a href="#home" className="brand"><span className="brand-symbol"><AudioLines size={21}/></span><span>SONIC<span className="brand-dot">/</span>VAULT</span></a><p>Independent sound. Built by creators.<br/>Find the sound that moves you.</p><div className="footer-nav"><a href="#marketplace" onClick={()=>setView('discover')}>Discover</a><button onClick={()=>setView('studio')}>Creator studio</button><button onClick={()=>notify('Support contact will be added before public launch.')}>Support</button></div></div><div className="footer-bottom"><span>© 2026 SONIC/VAULT · Independent sound, shared fairly.</span><span>MADE FOR THE NEXT WAVE <Sparkles size={13}/></span></div></footer>
 
-    {current&&<div className="audio-player" role="region" aria-label="Audio preview player"><img src={image(current.art,100)} alt=""/><div className="audio-info"><b>{current.title}</b><span>{current.artist} · {current.genre}</span><div className="audio-progress"><input aria-label="Seek preview" type="range" min="0" max="100" step="0.1" value={progress} onChange={seek} style={{'--progress':progress+'%'}}/><small>{formatTime(audioRef.current?.currentTime||0)} / {formatTime(duration)}</small></div></div><button aria-label="Previous preview" onClick={()=>stepTrack(-1)}><SkipBack size={16}/></button><button className="audio-toggle" aria-label={playing?'Pause preview':'Play preview'} onClick={togglePlayback}>{playing?<Pause size={15}/>:<Play size={15}/>}</button><button aria-label="Next preview" onClick={()=>stepTrack(1)}><SkipForward size={16}/></button><button className="player-close" aria-label="Close player" onClick={()=>{audioRef.current?.pause();setCurrent(null);setPlaying(false);}}> <X size={15}/></button></div>}
-    {toast&&<div className="toast" role="status" aria-live="polite">{toast}</div>}
+    {activeTrack&&<div className="player-bar"><div className="player-track"><span className="player-art"><AudioLines size={18}/></span><div><b>{activeTrack.title}</b><small>{activeTrack.creator?.display_name||'Independent creator'}</small></div></div><button className="player-control" onClick={()=>{if(playing)audioRef.current?.pause();else audioRef.current?.play().catch(()=>notify('Could not resume preview.'));}} aria-label={playing?'Pause':'Play'}>{playing?<Pause size={18}/>:<Play size={18} fill="currentColor"/>}</button><span className="player-caption">{playing?'NOW PLAYING':'PAUSED'}</span><button className="icon-button" onClick={()=>{audioRef.current?.pause();setActiveTrack(null);setPlaying(false);}} aria-label="Close player"><X size={17}/></button></div>}
+    {authOpen&&<AuthDialog mode={authMode} setMode={m=>{setAuthMode(m);setAuthMessage('');}} onClose={()=>setAuthOpen(false)} onSubmit={authenticate} busy={authBusy} message={authMessage} form={authForm} setForm={setAuthForm}/>}
+    {uploadOpen&&<UploadDialog onClose={()=>setUploadOpen(false)} onUpload={uploadTrack} busy={uploadBusy} message={uploadMessage}/>}
+    {selectedTrack&&<div className="overlay" onMouseDown={e=>e.target===e.currentTarget&&setSelectedTrack(null)}><section className="dialog licence-dialog" role="dialog" aria-modal="true"><button className="icon-button dialog-close" onClick={()=>setSelectedTrack(null)} aria-label="Close"><X size={19}/></button><p className="eyebrow">LICENCE REQUEST</p><h2>{selectedTrack.title}</h2><p className="muted">by {selectedTrack.creator?.display_name||'Independent creator'}</p><div className="licence-card"><div><b>Standard licence</b><small>Non-exclusive · One new song</small></div><strong>{money(selectedTrack.price_inr)}</strong></div><p className="tiny-note">This creates a pending licence request. Online payment and automatic master-file delivery will be enabled after payment-provider setup.</p><button className="button button-primary button-full" onClick={()=>requestLicence(selectedTrack)}>Request this licence <ArrowRight size={16}/></button></section></div>}
+    {notice&&<div className="toast" role="status" aria-live="polite">{notice}</div>}
   </>;
 }
