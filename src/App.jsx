@@ -40,6 +40,7 @@ function UploadDialog({ onClose, onUpload, busy, message }) {
   const [price,setPrice] = useState('999');
   const [description,setDescription] = useState('');
   const [audio,setAudio] = useState(null);
+  const [master,setMaster] = useState(null);
   const [cover,setCover] = useState(null);
   return <div className="overlay" onMouseDown={e=>e.target===e.currentTarget&&onClose()}>
     <section className="dialog upload-dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title">
@@ -53,12 +54,13 @@ function UploadDialog({ onClose, onUpload, busy, message }) {
         <label>Musical key<input value={key} onChange={e=>setKey(e.target.value)} placeholder="e.g. F minor"/></label>
         <label>Starting price (₹)<input type="number" min="0" value={price} onChange={e=>setPrice(e.target.value)} required/></label>
         <label className="wide">Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Describe the mood, instruments or sound…" rows="3"/></label>
-        <label className="file-pick"><UploadCloud size={19}/><b>{audio?.name || 'Choose audio file'}</b><span>MP3, WAV, FLAC · max 30 MB</span><input type="file" accept="audio/mpeg,audio/wav,audio/x-wav,audio/flac,audio/mp4,audio/aac" onChange={e=>setAudio(e.target.files?.[0]||null)} required/></label>
+        <label className="file-pick"><UploadCloud size={19}/><b>{audio?.name || 'Choose public preview'}</b><span>Short preview · MP3/WAV · max 30 MB</span><input type="file" accept="audio/mpeg,audio/wav,audio/x-wav,audio/flac,audio/mp4,audio/aac" onChange={e=>setAudio(e.target.files?.[0]||null)} required/></label>
+        <label className="file-pick"><LockKeyhole size={19}/><b>{master?.name || 'Choose private master'}</b><span>Full-quality file · MP3/WAV/FLAC · max 50 MB</span><input type="file" accept="audio/mpeg,audio/wav,audio/x-wav,audio/flac,audio/mp4,audio/aac" onChange={e=>setMaster(e.target.files?.[0]||null)} required/></label>
         <label className="file-pick"><Plus size={19}/><b>{cover?.name || 'Add cover artwork'}</b><span>JPG, PNG or WebP · max 10 MB</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setCover(e.target.files?.[0]||null)}/></label>
         {message&&<p className="form-message wide">{message}</p>}
-        <button className="button button-primary button-full wide" disabled={busy||!audio}>{busy?'Uploading your track…':'Save track as draft'} <ArrowRight size={17}/></button>
+        <button className="button button-primary button-full wide" disabled={busy||!audio||!master}>{busy?'Uploading your track…':'Save track as draft'} <ArrowRight size={17}/></button>
       </form>
-      <p className="tiny-note"><LockKeyhole size={12}/> Your original file is stored in a private bucket. The preview is public.</p>
+      <p className="tiny-note"><LockKeyhole size={12}/> Upload a separate preview and master. Only the preview is public; the master stays private.</p>
     </section>
   </div>;
 }
@@ -199,17 +201,20 @@ export default function App() {
 
   const uploadTrack = async values=>{
     if(!session){setUploadOpen(false);setAuthOpen(true);return;}
-    if(values.audio.size > 30*1024*1024){setUploadMessage('Audio file must be 30 MB or smaller.');return;}
+    if(!values.master){setUploadMessage('Choose the private master file too.');return;}
+    if(values.audio.size > 30*1024*1024){setUploadMessage('Preview file must be 30 MB or smaller.');return;}
+    if(values.master.size > 50*1024*1024){setUploadMessage('Master file must be 50 MB or smaller.');return;}
     if(values.cover && values.cover.size > 10*1024*1024){setUploadMessage('Cover image must be 10 MB or smaller.');return;}
     setUploadBusy(true);setUploadMessage('');
     try{
       const userId=session.user.id;
       const safeName=file=>file.name.toLowerCase().replace(/[^a-z0-9._-]+/g,'-');
-      const audioPath=userId+'/'+crypto.randomUUID()+'-'+safeName(values.audio);
+      const previewPath=userId+'/'+crypto.randomUUID()+'-'+safeName(values.audio);
+      const masterPath=userId+'/'+crypto.randomUUID()+'-'+safeName(values.master);
       const coverPath=values.cover?userId+'/'+crypto.randomUUID()+'-'+safeName(values.cover):null;
-      const previewUpload=await supabase.storage.from('track-previews').upload(audioPath,values.audio,{upsert:false,contentType:values.audio.type});
+      const previewUpload=await supabase.storage.from('track-previews').upload(previewPath,values.audio,{upsert:false,contentType:values.audio.type});
       if(previewUpload.error)throw previewUpload.error;
-      const originalUpload=await supabase.storage.from('track-originals').upload(audioPath,values.audio,{upsert:false,contentType:values.audio.type});
+      const originalUpload=await supabase.storage.from('track-originals').upload(masterPath,values.master,{upsert:false,contentType:values.master.type});
       if(originalUpload.error)throw originalUpload.error;
       if(values.cover){
         const coverUpload=await supabase.storage.from('track-covers').upload(coverPath,values.cover,{upsert:false,contentType:values.cover.type});
@@ -218,7 +223,7 @@ export default function App() {
       const {data:track,error}=await supabase.from('marketplace_tracks').insert({
         creator_id:userId,title:values.title,description:values.description,genre:values.genre,
         bpm:values.bpm?Number(values.bpm):null,musical_key:values.key||null,
-        preview_path:audioPath,original_path:audioPath,cover_path:coverPath,status:'draft'
+        preview_path:previewPath,original_path:masterPath,cover_path:coverPath,status:'draft'
       }).select().single();
       if(error)throw error;
       const {error:licenseError}=await supabase.from('marketplace_licenses').insert({
