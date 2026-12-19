@@ -111,9 +111,14 @@ export default function App() {
     const {data,error} = await supabase.from('marketplace_tracks').select('*').eq('status','published').order('created_at',{ascending:false});
     if(error){notify('Could not load tracks. Please refresh and try again.');return;}
     const ids=[...new Set((data||[]).map(t=>t.creator_id))];
-    let creators={};
-    if(ids.length){const {data:profiles}=await supabase.from('marketplace_profiles').select('id,display_name,username,avatar_url').in('id',ids);(profiles||[]).forEach(p=>creators[p.id]=p);}
-    setTracks((data||[]).map(t=>({...t,creator:creators[t.creator_id]})));
+    let creators={}, prices={};
+    const [{data:profiles},{data:licences}] = await Promise.all([
+      ids.length ? supabase.from('marketplace_profiles').select('id,display_name,username,avatar_url').in('id',ids) : Promise.resolve({data:[]}),
+      data?.length ? supabase.from('marketplace_licenses').select('track_id,price_inr').in('track_id',data.map(t=>t.id)) : Promise.resolve({data:[]})
+    ]);
+    (profiles||[]).forEach(p=>creators[p.id]=p);
+    (licences||[]).forEach(l=>prices[l.track_id]=prices[l.track_id]===undefined?l.price_inr:Math.min(prices[l.track_id],l.price_inr));
+    setTracks((data||[]).map(t=>({...t,creator:creators[t.creator_id],price_inr:prices[t.id]??0})));
   },[notify]);
 
   const loadAccount = useCallback(async(user)=>{
@@ -194,6 +199,8 @@ export default function App() {
 
   const uploadTrack = async values=>{
     if(!session){setUploadOpen(false);setAuthOpen(true);return;}
+    if(values.audio.size > 30*1024*1024){setUploadMessage('Audio file must be 30 MB or smaller.');return;}
+    if(values.cover && values.cover.size > 10*1024*1024){setUploadMessage('Cover image must be 10 MB or smaller.');return;}
     setUploadBusy(true);setUploadMessage('');
     try{
       const userId=session.user.id;
