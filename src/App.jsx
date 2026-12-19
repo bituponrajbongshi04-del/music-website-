@@ -239,6 +239,7 @@ export default function App() {
   const publishTrack = async id=>{
     const {error}=await supabase.from('marketplace_tracks').update({status:'published'}).eq('id',id).eq('creator_id',session.user.id);
     if(error){notify(error.message);return;}
+    setMyTracks(rows=>rows.map(row=>row.id===id?{...row,status:'published'}:row));
     notify('Your track is now published.');await loadTracks();
   };
 
